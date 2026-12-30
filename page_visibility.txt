@@ -27,6 +27,10 @@ cd_list=hide
 circle-list=show
 oshinagaki=show
 
+# --- コミケ109 ---
+circle-list-c109=show
+oshinagaki-c109=show
+
 # --- コミケ108 ---
 circle-list-c108=show
 oshinagaki-c108=show
