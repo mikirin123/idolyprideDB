@@ -2,8 +2,11 @@ import hashlib
 import html
 import json
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
+
+from collect_for_github import OUTPUT_DIR
 
 WEEKDAYS_JA = ['月', '火', '水', '木', '金', '土', '日']
 # 日本時間はDSTが無い固定UTC+9のため、tzdataへの依存を避けて固定オフセットで表す
@@ -143,23 +146,37 @@ def _format_footer_date(dt):
     return f"{dt.year}/{dt.month}/{dt.day}({WEEKDAYS_JA[dt.weekday()]}) {dt.strftime('%H:%M')}"
 
 
+_FOOTER_RE = re.compile(
+    r'<footer class="site-footer">最終更新: '
+    r'(\d+)/(\d+)/(\d+)\([^)]*\) (\d+):(\d+)</footer>\n'
+)
+
+
+def _read_page_date(page_path, content):
+    """生成済みページの中身(フッター抜き)がcontentと同じなら、そのフッターの日時を返す。
+    ファイルが無い・中身が違う・フッターが読めない場合はNone。"""
+    try:
+        with open(page_path, 'r', encoding='utf-8') as f:
+            old = f.read()
+    except FileNotFoundError:
+        return None
+    match = _FOOTER_RE.search(old)
+    if not match or old[:match.start()] + old[match.end():] != content:
+        return None
+    return datetime(*map(int, match.groups()))
+
+
 def _get_last_updated(path, content):
-    """contentのハッシュが前回記録時から変わっていなければ、前回の最終更新日時を
-    そのまま返す。フッター自体の文言はcontentに含めずに判定するため、実質的な
-    変更が無い再生成では日時が動かず、write_if_changedの無駄な書き込み抑止とも
-    整合する。"""
-    meta_path = f'gitignore/{os.path.basename(path)}.updated'
-    new_hash = hashlib.sha256(content.encode('utf-8')).hexdigest()
-    os.makedirs('gitignore', exist_ok=True)
-    if os.path.exists(meta_path):
-        with open(meta_path, 'r', encoding='utf-8') as f:
-            lines = f.read().splitlines()
-        if len(lines) == 2 and lines[0] == new_hash:
-            return datetime.fromisoformat(lines[1])
-    now = now_jst()
-    with open(meta_path, 'w', encoding='utf-8') as f:
-        f.write(f'{new_hash}\n{now.isoformat()}')
-    return now
+    """ページの中身が最後に変わった日時を返す。
+    前回の日時は生成済みHTML自体のフッターから読む。HTMLはGitHubにも上がるため、
+    GitHub Actionsと手元のどちらで生成しても同じ日時を引き継げる。
+    手元ではpush用フォルダ側のHTMLも見て、Actionsが先に更新したページの日時も
+    引き継ぐ(複数一致した場合は、その中身になった最初の日時=古い方を採用)。"""
+    dates = [
+        _read_page_date(page_path, content)
+        for page_path in (path, OUTPUT_DIR / path)
+    ]
+    return min((d for d in dates if d), default=None) or now_jst()
 
 
 def write_page(path, content):
