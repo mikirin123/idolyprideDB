@@ -76,6 +76,16 @@ def parse_flexible_date(date_str):
     raise ValueError(f"日付の形式を認識できません: {date_str}")
 
 
+def date_sort_key(row):
+    """日付欄を日付として比較するための並び替えキー。
+    文字列のまま比較すると "2026-7-26" が "2026-12-30" より新しい扱いになるため。
+    空欄や不正な日付は最も古い扱いにする。"""
+    try:
+        return parse_flexible_date(row.get('日付') or '')
+    except ValueError:
+        return datetime.min
+
+
 def parse_flexible_datetime(date_str, time_str):
     date_str = date_str.strip()
     time_str = time_str.strip()
@@ -123,7 +133,7 @@ def load_update_rows():
         if not row['日付'].strip():
             break
         rows.append(row)
-    return sorted(rows, key=lambda r: r['日付'], reverse=True)
+    return sorted(rows, key=date_sort_key, reverse=True)
 
 
 def row_to_update_html(row, link_prefix=''):
@@ -171,7 +181,7 @@ def load_admin_posts():
         return []
     try:
         content = fetch_csv_with_cache(url, 'gitignore/cache_admin_posts.csv')
-        return sorted(csv.DictReader(io.StringIO(content)), key=lambda r: r.get('日付', ''), reverse=True)
+        return sorted(csv.DictReader(io.StringIO(content)), key=date_sort_key, reverse=True)
     except Exception:
         return []
 
